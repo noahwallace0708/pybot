@@ -19,23 +19,15 @@ else
   echo "raspi-config not found; ensure dtparam=i2c_arm=on is set in /boot/firmware/config.txt"
 fi
 
-echo "=== [3/6] Adding Google Coral Edge TPU apt repo ==="
-sudo apt-get update
-sudo apt-get install -y curl gnupg ca-certificates
+echo "=== [3/6] Installing system packages (picamera2, gpiozero, i2c-tools, libusb) ==="
+# Clean up legacy Google Coral apt repo if present (Google retired coral-edgetpu-stable -> 404)
+sudo rm -f /etc/apt/sources.list.d/coral-edgetpu.list /usr/share/keyrings/coral-edgetpu.gpg
 
-KEYRING="/usr/share/keyrings/coral-edgetpu.gpg"
-if [[ ! -f "${KEYRING}" ]]; then
-  curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
-    | sudo gpg --dearmor -o "${KEYRING}"
-fi
-
-echo "deb [signed-by=${KEYRING}] https://packages.cloud.google.com/apt coral-edgetpu-stable main" \
-  | sudo tee /etc/apt/sources.list.d/coral-edgetpu.list >/dev/null
-
-echo "=== [4/6] Installing system packages (libedgetpu1-std, picamera2, gpiozero, i2c-tools) ==="
 sudo apt-get update
 sudo apt-get install -y \
-  libedgetpu1-std \
+  curl \
+  ca-certificates \
+  libusb-1.0-0 \
   python3-venv \
   python3-pip \
   python3-picamera2 \
@@ -44,6 +36,13 @@ sudo apt-get install -y \
   i2c-tools \
   usbutils \
   git
+
+echo "=== [4/6] Installing libedgetpu1-std (Bookworm arm64 .deb from feranick/libedgetpu) ==="
+LIBEDGETPU_URL="https://github.com/feranick/libedgetpu/releases/download/16.0TF2.19.1-1/libedgetpu1-std_16.0tf2.19.1-1.bookworm_arm64.deb"
+LIBEDGETPU_DEB="/tmp/libedgetpu1-std.bookworm_arm64.deb"
+curl -fSL "${LIBEDGETPU_URL}" -o "${LIBEDGETPU_DEB}"
+sudo apt-get install -y "${LIBEDGETPU_DEB}"
+rm -f "${LIBEDGETPU_DEB}"
 
 echo "=== [5/6] Configuring device permissions & udev rules ==="
 sudo usermod -aG plugdev,i2c,gpio,video "${USER}" || true
