@@ -1,0 +1,16 @@
+# Python dependencies installed inside the Pi 3.11 venv (--system-site-packages)
+# Note: picamera2, gpiozero, lgpio, and libedgetpu1-std are installed via apt in scripts/setup_pi.sh
+
+# Keep numpy < 2 for compatibility with Bookworm's system python3-picamera2 & ai-edge-litert
+numpy<2.0
+
+# Edge TPU inference runtime (Google LiteRT)
+ai-edge-litert
+
+# Adeept Robot HAT V3.1 (PCA9685 @ 0x5f for servos + DC motors, ADS7830 @ 0x48 via smbus2)
+adafruit-circuitpython-pca9685
+adafruit-circuitpython-motor
+smbus2
+
+# OpenCV with contrib modules (includes cv2.aruco for drop-off beacon homing)
+opencv-contrib-python-headless<4.12

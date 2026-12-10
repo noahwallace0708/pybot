@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Datasets & large training artifacts (keep raw photos out of git!)
+data/
+runs/
+*.pt
+*.onnx
+*.jpg
+*.jpeg
+*.png
+*.mp4
+
+# Keep compiled Edge TPU models out of git by default (transfer via scp)
+# Uncomment the line below if you DO want to commit small (~3.5 MB) .tflite models
+models/*.tflite
+!models/.gitkeep

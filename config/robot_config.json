@@ -1,0 +1,81 @@
+{
+  "i2c": {
+    "pca9685_address": "0x5f",
+    "pca9685_freq_hz": 50,
+    "ads7830_address": "0x48"
+  },
+  "battery": {
+    "adc_channel": 0,
+    "adc_vref": 5.2,
+    "r_top_ohms": 3000,
+    "r_bottom_ohms": 1000,
+    "warn_voltage": 6.6,
+    "cutoff_voltage": 6.3
+  },
+  "motors": {
+    "left_channel": 1,
+    "right_channel": 2,
+    "left_direction": 1,
+    "right_direction": 1,
+    "default_speed": 0.45,
+    "turn_speed": 0.45
+  },
+  "servos": {
+    "min_pulse_us": 500,
+    "max_pulse_us": 2400,
+    "actuation_range_deg": 180,
+    "step_delay_sec": 0.015,
+    "step_deg": 2,
+    "channels": {
+      "arm_base": 0,
+      "arm_elbow": 1,
+      "arm_wrist": 2,
+      "claw": 3,
+      "camera_tilt": 4
+    },
+    "limits": {
+      "0": [15, 165],
+      "1": [15, 165],
+      "2": [15, 165],
+      "3": [20, 160],
+      "4": [30, 150]
+    },
+    "poses": {
+      "center": { "0": 90, "1": 90, "2": 90, "3": 90, "4": 90 },
+      "patrol": { "0": 90, "1": 90, "2": 90, "3": 90, "4": 90 },
+      "pre_grab": { "0": 90, "1": 90, "2": 90, "3": 130, "4": 90 },
+      "grab_open": { "0": 90, "1": 90, "2": 90, "3": 130, "4": 90 },
+      "grab_close": { "0": 90, "1": 90, "2": 90, "3": 60, "4": 90 },
+      "carry": { "0": 90, "1": 90, "2": 90, "3": 60, "4": 90 },
+      "release": { "0": 90, "1": 90, "2": 90, "3": 130, "4": 90 }
+    }
+  },
+  "gpio": {
+    "line_left": 17,
+    "line_middle": 27,
+    "line_right": 22,
+    "ultrasonic_trigger": 23,
+    "ultrasonic_echo": 24
+  },
+  "camera": {
+    "width": 640,
+    "height": 480,
+    "hflip": false,
+    "vflip": false
+  },
+  "vision": {
+    "model_path": "models/trash_yolov8n_320_edgetpu.tflite",
+    "input_size": 320,
+    "conf_threshold": 0.45,
+    "iou_threshold": 0.45,
+    "grab_zone_y2_norm": 0.82,
+    "center_deadzone_norm": 0.08,
+    "tape_hsv_lower": [95, 100, 70],
+    "tape_hsv_upper": [130, 255, 255],
+    "tape_roi_y_start_norm": 0.78,
+    "tape_area_ratio_threshold": 0.04,
+    "dropoff_aruco_dict": "DICT_4X4_50",
+    "dropoff_aruco_id": 0,
+    "dropoff_marker_width_norm": 0.28
+  }
+}
