@@ -13,12 +13,12 @@
     "cutoff_voltage": 6.3
   },
   "motors": {
-    "left_channel": 1,
-    "right_channel": 2,
-    "left_direction": 1,
-    "right_direction": 1,
-    "default_speed": 0.45,
-    "turn_speed": 0.45
+    "left_channel": 4,
+    "right_channel": 3,
+    "left_direction": -1,
+    "right_direction": -1,
+    "default_speed": 0.55,
+    "turn_speed": 0.55
   },
   "servos": {
     "min_pulse_us": 500,
