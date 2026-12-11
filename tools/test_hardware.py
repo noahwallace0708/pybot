@@ -157,15 +157,31 @@ def check_ultra(cfg: dict) -> None:
         u.close()
 
 
-def check_motors(cfg: dict) -> None:
+def check_motors(cfg: dict, scan_all: bool = False, speed: float = 0.6) -> None:
+    from adafruit_motor import motor
+    from src.hardware import MOTOR_CHANNELS
+
     print("\n--- [DC Track Motors (MAKE SURE TRACKS ARE OFF THE TABLE!)] ---")
     drv = DriveAndArm(cfg)
     try:
+        if scan_all:
+            print(f"Scanning all 4 motor ports (M1..M4) individually at speed={speed}...")
+            for port_num, (in1, in2) in sorted(MOTOR_CHANNELS.items()):
+                m = motor.DCMotor(drv.pca.channels[in1], drv.pca.channels[in2])
+                m.decay_mode = motor.SLOW_DECAY
+                print(f"  Testing M{port_num} (PCA channels {in1}/{in2}) forward...")
+                m.throttle = speed
+                time.sleep(0.7)
+                m.throttle = 0.0
+                time.sleep(0.4)
+            print("Motor port scan complete. Update left_channel/right_channel in config/robot_config.json if needed.")
+            return
+
         for label, fn in [
-            ("Forward (0.35)", lambda: drv.drive_forward(0.35)),
-            ("Backward (0.35)", lambda: drv.drive_backward(0.35)),
-            ("Turn Left (0.35)", lambda: drv.turn_left(0.35)),
-            ("Turn Right (0.35)", lambda: drv.turn_right(0.35)),
+            (f"Forward ({speed})", lambda: drv.drive_forward(speed)),
+            (f"Backward ({speed})", lambda: drv.drive_backward(speed)),
+            (f"Turn Left ({speed})", lambda: drv.turn_left(speed)),
+            (f"Turn Right ({speed})", lambda: drv.turn_right(speed)),
         ]:
             print(f"  {label}...")
             fn()
@@ -177,18 +193,26 @@ def check_motors(cfg: dict) -> None:
         drv.close()
 
 
-def check_servos(cfg: dict) -> None:
-    print("\n--- [Servos Sequential Nudge Test (channels 0..4)] ---")
+def check_servos(cfg: dict, channel: int | None = None, angle: float = 90.0, nudge: float = 5.0) -> None:
+    print("\n--- [Servos Safe Low-Range Test] ---")
     drv = DriveAndArm(cfg)
     try:
-        for ch in sorted(drv.servos.keys()):
-            print(f"  Channel {ch}: 90 -> 105 -> 75 -> 90")
-            drv.move_servo_smooth(ch, 90)
-            drv.move_servo_smooth(ch, 105)
-            drv.move_servo_smooth(ch, 75)
-            drv.move_servo_smooth(ch, 90)
-            time.sleep(0.2)
-        print("Servos test complete.")
+        channels = [channel] if channel is not None else sorted(drv.servos.keys())
+        for ch in channels:
+            if ch not in drv.servos:
+                print(f"  Skipping invalid channel {ch}")
+                continue
+            lo = max(0.0, angle - nudge)
+            hi = min(180.0, angle + nudge)
+            print(f"  Channel {ch}: gentle pulse {angle:.0f} -> {hi:.0f} -> {lo:.0f} -> {angle:.0f} then RELAX")
+            drv.set_servo_immediate(ch, angle)
+            time.sleep(0.25)
+            drv.move_servo_smooth(ch, hi, step_deg=1, step_delay=0.02)
+            drv.move_servo_smooth(ch, lo, step_deg=1, step_delay=0.02)
+            drv.move_servo_smooth(ch, angle, step_deg=1, step_delay=0.02)
+            drv.relax_servos([ch])
+            time.sleep(0.25)
+        print("Servos test complete (all channels relaxed).")
     finally:
         drv.close()
 
@@ -203,13 +227,18 @@ def main() -> None:
     parser.add_argument("--ir", action="store_true", help="Read 3-CH IR line tracker")
     parser.add_argument("--ultra", action="store_true", help="Read HC-SR04 ultrasonic sensor")
     parser.add_argument("--motors", action="store_true", help="Pulse left/right track motors")
-    parser.add_argument("--servos", action="store_true", help="Gently nudge servos one at a time")
+    parser.add_argument("--scan-motors", action="store_true", help="Test all 4 HAT motor ports (M1..M4) individually")
+    parser.add_argument("--motor-speed", type=float, default=0.6, help="Motor test throttle 0.0..1.0 (default 0.6)")
+    parser.add_argument("--servos", action="store_true", help="Gently nudge servos one at a time and immediately relax")
+    parser.add_argument("--servo-ch", type=int, default=None, help="Test only one servo channel (0..4)")
+    parser.add_argument("--servo-angle", type=float, default=90.0, help="Center angle for --servos test (default 90)")
+    parser.add_argument("--servo-nudge", type=float, default=5.0, help="Safe +/- degree nudge for --servos (default 5)")
     parser.add_argument("--throttled", action="store_true", help="Check Pi under-voltage / throttling flags")
     args = parser.parse_args()
 
     if not any([
         args.i2c, args.battery, args.coral, args.camera,
-        args.ir, args.ultra, args.motors, args.servos, args.throttled,
+        args.ir, args.ultra, args.motors, args.scan_motors, args.servos, args.throttled,
     ]):
         parser.print_help()
         return
@@ -227,10 +256,12 @@ def main() -> None:
         check_ir(cfg)
     if args.ultra:
         check_ultra(cfg)
-    if args.motors:
-        check_motors(cfg)
+    if args.scan_motors:
+        check_motors(cfg, scan_all=True, speed=args.motor_speed)
+    elif args.motors:
+        check_motors(cfg, scan_all=False, speed=args.motor_speed)
     if args.servos:
-        check_servos(cfg)
+        check_servos(cfg, channel=args.servo_ch, angle=args.servo_angle, nudge=args.servo_nudge)
     if args.throttled:
         check_throttled()
 

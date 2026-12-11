@@ -44,8 +44,9 @@ def main() -> None:
     selected = 0
     ch_names = {int(v): k for k, v in cfg["servos"]["channels"].items()}
 
-    print("Initializing servos to 'patrol' pose...")
-    drv.move_named_pose("patrol", sequential=True)
+    print("Starting with all servos RELAXED (PWM off) so nothing snaps unexpectedly.")
+    print("Tip: jog ONE channel at a time (e.g. '0 90', then '+5' / '-5'), and type 'r' anytime to relax!")
+    drv.relax_servos()
     print(HELP_TEXT)
 
     try:
@@ -69,9 +70,9 @@ def main() -> None:
                     print(f"Battery: {bat.read_voltage():.2f} V")
                 else:
                     print("Battery monitor unavailable.")
-            elif cmd == "relax":
+            elif cmd in ("r", "relax"):
                 drv.relax_servos()
-                print("Servos relaxed.")
+                print("Servos relaxed (PWM off).")
             elif cmd == "sel" and len(parts) == 2:
                 ch = int(parts[1])
                 if ch in drv.servos:
