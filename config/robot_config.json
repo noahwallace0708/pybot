@@ -106,8 +106,8 @@
     "input_size": 320,
     "conf_threshold": 0.45,
     "iou_threshold": 0.45,
-    "far_to_near_y2_norm": 0.68,
-    "grab_zone_y2_norm": 0.76,
+    "far_to_near_y2_norm": 0.76,
+    "grab_zone_y2_norm": 0.91,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
       46,
@@ -142,7 +142,7 @@
       255
     ],
     "dropoff_min_area_ratio": 0.004,
-    "dropoff_stop_area_ratio": 0.14,
-    "dropoff_ultrasonic_stop_cm": 14.0
+    "dropoff_stop_area_ratio": 0.22,
+    "dropoff_ultrasonic_stop_cm": 6.5
   }
 }
