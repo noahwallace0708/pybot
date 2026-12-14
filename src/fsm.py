@@ -80,8 +80,9 @@ class GarbageCollectorFSM:
 
         self.center_deadzone = float(vcfg.get("center_deadzone_norm", 0.08))
         self.far_to_near_y2 = float(vcfg.get("far_to_near_y2_norm", 0.76))
-        self.grab_zone_y2 = float(vcfg.get("grab_zone_y2_norm", 0.94))
-        self.grab_final_nudge = float(vcfg.get("grab_final_nudge_sec", 0.0))
+        self.grab_zone_y2 = float(vcfg.get("grab_zone_y2_norm", 0.92))
+        self.grab_nudge_min = float(vcfg.get("grab_final_nudge_min_sec", 0.09))
+        self.grab_nudge_max = float(vcfg.get("grab_final_nudge_max_sec", 0.16))
         self.dropoff_stop_area = float(vcfg.get("dropoff_stop_area_ratio", 0.28))
         self.dropoff_ultra_cm = float(vcfg.get("dropoff_ultrasonic_stop_cm", 4.5))
         self.dropoff_final_nudge = float(vcfg.get("dropoff_final_nudge_sec", 0.0))
@@ -355,15 +356,18 @@ class GarbageCollectorFSM:
         print(f"  [APPROACH_NEAR] cx={tgt.cx_norm:.2f} (err={err_x:+.2f}) y2={tgt.y2_norm:.2f} / grab={self.grab_zone_y2:.2f}")
 
         # Tight centering before grabbing
-        if abs(err_x) > self.center_deadzone * 0.85:
+        if abs(err_x) > 0.055:
             dur = min(0.18, max(0.07, abs(err_x) * 0.36))
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
         if tgt.y2_norm >= self.grab_zone_y2:
-            print(f"  [APPROACH_NEAR] IN GRAB ZONE (y2={tgt.y2_norm:.2f}) -> final nudge {self.grab_final_nudge:.2f}s & GRASP!")
-            if self.grab_final_nudge > 0:
-                self._pulse_drive(forward=True, duration=self.grab_final_nudge, speed=self.creep_speed)
+            span = max(0.01, 1.0 - self.grab_zone_y2)
+            frac = max(0.0, min(1.0, (1.0 - tgt.y2_norm) / span))
+            nudge = self.grab_nudge_min + frac * (self.grab_nudge_max - self.grab_nudge_min)
+            print(f"  [APPROACH_NEAR] IN GRAB ZONE (y2={tgt.y2_norm:.2f}) -> proportional nudge {nudge:.3f}s & GRASP!")
+            if nudge > 0:
+                self._pulse_drive(forward=True, duration=nudge, speed=self.creep_speed)
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
