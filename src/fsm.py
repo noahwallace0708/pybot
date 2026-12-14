@@ -80,9 +80,11 @@ class GarbageCollectorFSM:
 
         self.center_deadzone = float(vcfg.get("center_deadzone_norm", 0.08))
         self.far_to_near_y2 = float(vcfg.get("far_to_near_y2_norm", 0.76))
-        self.grab_zone_y2 = float(vcfg.get("grab_zone_y2_norm", 0.85))
-        self.dropoff_stop_area = float(vcfg.get("dropoff_stop_area_ratio", 0.16))
-        self.dropoff_ultra_cm = float(vcfg.get("dropoff_ultrasonic_stop_cm", 14.0))
+        self.grab_zone_y2 = float(vcfg.get("grab_zone_y2_norm", 0.94))
+        self.grab_final_nudge = float(vcfg.get("grab_final_nudge_sec", 0.0))
+        self.dropoff_stop_area = float(vcfg.get("dropoff_stop_area_ratio", 0.28))
+        self.dropoff_ultra_cm = float(vcfg.get("dropoff_ultrasonic_stop_cm", 4.5))
+        self.dropoff_final_nudge = float(vcfg.get("dropoff_final_nudge_sec", 0.0))
 
         self.state = State.SEARCH
         self.collected_count = 0
@@ -359,7 +361,9 @@ class GarbageCollectorFSM:
             return
 
         if tgt.y2_norm >= self.grab_zone_y2:
-            print(f"  [APPROACH_NEAR] IN GRAB ZONE (y2={tgt.y2_norm:.2f}) -> HALT & GRASP!")
+            print(f"  [APPROACH_NEAR] IN GRAB ZONE (y2={tgt.y2_norm:.2f}) -> final nudge {self.grab_final_nudge:.2f}s & GRASP!")
+            if self.grab_final_nudge > 0:
+                self._pulse_drive(forward=True, duration=self.grab_final_nudge, speed=self.creep_speed)
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
@@ -406,7 +410,9 @@ class GarbageCollectorFSM:
         visual_reached = red.area_ratio >= self.dropoff_stop_area
         if ultra_reached or visual_reached:
             reason = f"ultra={u_str}" if ultra_reached else f"red_area={red.area_ratio:.2f}"
-            print(f"  [RETURN] Reached drop-off box ({reason}) -> RELEASE!")
+            print(f"  [RETURN] Reached drop-off box ({reason}) -> final nudge {self.dropoff_final_nudge:.2f}s & RELEASE!")
+            if self.dropoff_final_nudge > 0:
+                self._pulse_drive(forward=True, duration=self.dropoff_final_nudge, speed=self.creep_speed)
             self._stop()
             self.state = State.RELEASE
             print("[FSM] -> RELEASE")
