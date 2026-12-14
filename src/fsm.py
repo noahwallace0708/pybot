@@ -354,7 +354,7 @@ class GarbageCollectorFSM:
 
         # Tight centering before grabbing
         if abs(err_x) > self.center_deadzone * 0.85:
-            dur = min(0.20, max(0.08, abs(err_x) * 0.40))
+            dur = min(0.18, max(0.07, abs(err_x) * 0.36))
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
@@ -365,7 +365,7 @@ class GarbageCollectorFSM:
             print("[FSM] -> GRASP")
             return
 
-        self._pulse_drive(forward=True, duration=0.14, speed=self.creep_speed)
+        self._pulse_drive(forward=True, duration=0.09, speed=self.creep_speed)
 
     def _step_grasp(self) -> None:
         assert self.drv is not None
