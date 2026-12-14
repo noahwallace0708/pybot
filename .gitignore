@@ -13,6 +13,7 @@ venv/
 
 # Datasets & large training artifacts (keep raw photos out of git!)
 data/
+cal_shots/
 runs/
 *.pt
 *.onnx
