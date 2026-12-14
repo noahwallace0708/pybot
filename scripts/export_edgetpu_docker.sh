@@ -4,14 +4,14 @@ set -euo pipefail
 # Compile M3-trained YOLOv8n best.pt -> Static INT8 quantized Edge TPU binary (*_edgetpu.tflite)
 # locally on Apple Silicon Mac using an x86_64 Linux Docker container (required by edgetpu_compiler).
 #
-# Prerequisites: Docker Desktop running on Mac, and runs/trash_yolov8n_320/weights/best.pt trained.
+# Ultralytics >=8.4 automatically fetches the official edgetpu-compiler 16.0 x86_64 bundle from
+# github.com/ultralytics/assets when running inside linux/amd64!
 #
 # Usage:
 #   bash scripts/export_edgetpu_docker.sh
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEIGHTS_REL="runs/trash_yolov8n_320/weights/best.pt"
-DATA_REL="data/dataset/data.yaml"
 OUT_MODEL="${REPO_DIR}/models/trash_yolov8n_320_edgetpu.tflite"
 
 if [[ ! -f "${REPO_DIR}/${WEIGHTS_REL}" ]]; then
@@ -33,22 +33,19 @@ docker run --rm --platform linux/amd64 \
   bash -lc '
     set -euo pipefail
     apt-get update
-    apt-get install -y --no-install-recommends curl gnupg ca-certificates libgl1 libglib2.0-0
-    # Install edgetpu-compiler (x86_64) via Debian package from feranick/edgetpu-compiler or Google
-    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/coral.gpg || true
-    echo "deb [signed-by=/usr/share/keyrings/coral.gpg] https://packages.cloud.google.com/apt coral-edgetpu-stable main" > /etc/apt/sources.list.d/coral-edgetpu.list
-    if ! (apt-get update && apt-get install -y edgetpu-compiler); then
-      rm -f /etc/apt/sources.list.d/coral-edgetpu.list
-      apt-get update
-      # Fallback to official Coral x86_64 edgetpu_compiler .deb archive if apt repo returns 404
-      curl -fSL "https://github.com/feranick/edgetpu-compiler/releases/download/16.0.384591198/edgetpu-compiler_16.0.384591198-1_amd64.deb" -o /tmp/edgetpu-compiler.deb \
-        || curl -fSL "https://packages.cloud.google.com/apt/pool/edgetpu-compiler_16.0_amd64_26f0132477406b3486429346960c537e.deb" -o /tmp/edgetpu-compiler.deb
-      apt-get install -y /tmp/edgetpu-compiler.deb
-    fi
+    apt-get install -y --no-install-recommends curl ca-certificates libgl1 libglib2.0-0
+    pip install --no-cache-dir \
+      "ultralytics>=8.4.0" \
+      "tensorflow>=2.16,<2.20" \
+      "onnx>=1.16" \
+      "onnx2tf>=1.22" \
+      "sng4onnx" \
+      "onnx_graphsurgeon" \
+      "ai-edge-litert" \
+      "tf_keras" \
+      "protobuf<5" \
+      "numpy<2.0"
 
-    pip install --no-cache-dir "ultralytics>=8.3.0" "tensorflow>=2.16,<2.20" "onnx>=1.16" "onnx2tf>=1.22" "sng4onnx" "onnx_graphsurgeon" "ai-edge-litert" "tf_keras" "protobuf<5"
-
-    # Rewrite data.yaml path inside container to /workspace/data/dataset for INT8 calibration
     python3 - <<PY
 import yaml
 from pathlib import Path
