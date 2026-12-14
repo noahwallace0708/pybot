@@ -191,16 +191,17 @@ def main() -> None:
             elif cmd == "pose" and len(parts) == 2:
                 name = parts[1]
                 if name in cfg["servos"]["poses"]:
-                    pose = cfg["servos"]["poses"][name]
-                    drv.move_pose(pose, sequential=True)
-                    energized.update(int(k) for k in pose.keys() if int(k) in drv.servos)
+                    drv.move_named_pose(name, sequential=True, verbose=True)
+                    energized.update(drv.energized)
                     print(f"Moved slowly to pose '{name}'.")
                 else:
                     print(f"Unknown pose '{name}'. Saved: {list(cfg['servos']['poses'].keys())}")
             elif cmd == "save" and len(parts) == 2:
                 name = parts[1]
+                order = cfg["servos"].get("pose_orders", {}).get(name)
+                target_chs = order if order is not None else sorted(drv.current_angles.keys())
                 cfg["servos"]["poses"][name] = {
-                    str(ch): int(round(a)) for ch, a in sorted(drv.current_angles.items())
+                    str(ch): int(round(drv.current_angles[ch])) for ch in target_chs if ch in drv.current_angles
                 }
                 save_config(cfg)
                 print(f"Saved pose '{name}' -> {cfg['servos']['poses'][name]} to config/robot_config.json")
@@ -212,16 +213,14 @@ def main() -> None:
                 out_path = _save_calibration_snap(cam, drv.current_angles, label)
                 print(f"Saved calibration photo -> {out_path}")
             elif cmd == "grab":
-                for step in ("pre_grab", "grab_open", "grab_close", "carry"):
-                    print(f"  -> {step}")
-                    drv.move_named_pose(step, sequential=True)
-                    energized.update(drv.servos.keys())
+                for step in ("grab", "patrol"):
+                    drv.move_named_pose(step, sequential=True, verbose=True)
+                    energized.update(drv.energized)
                     time.sleep(0.4)
             elif cmd == "drop":
-                for step in ("release", "patrol"):
-                    print(f"  -> {step}")
-                    drv.move_named_pose(step, sequential=True)
-                    energized.update(drv.servos.keys())
+                for step in ("readydrop", "patrol"):
+                    drv.move_named_pose(step, sequential=True, verbose=True)
+                    energized.update(drv.energized)
                     time.sleep(0.4)
             else:
                 print("Unrecognized command. Type 'help' for options.")

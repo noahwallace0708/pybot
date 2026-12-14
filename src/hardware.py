@@ -129,6 +129,18 @@ class DriveAndArm:
 
         self.servos: Dict[int, servo.Servo] = {}
         self.current_angles: Dict[int, float] = {}
+        self.energized: set[int] = set()
+        self.locked_servos: Dict[int, float] = {
+            int(k): float(v) for k, v in scfg.get("locked_servos", {}).items()
+        }
+        self.claw_channel: int = int(scfg.get("claw_channel", 3))
+        self.claw_open_angle: float = float(scfg.get("claw_open_angle", 90))
+        self.claw_closed_angle: float = float(scfg.get("claw_closed_angle", 115))
+        self.pose_orders: Dict[str, List[int]] = {
+            k: [int(ch) for ch in v] for k, v in scfg.get("pose_orders", {}).items()
+        }
+        self.open_claw_before_poses: set[str] = set(scfg.get("open_claw_before_poses", []))
+
         for ch in sorted(self.limits.keys()):
             self.servos[ch] = servo.Servo(
                 self.pca.channels[ch],
@@ -136,7 +148,7 @@ class DriveAndArm:
                 max_pulse=self.max_pulse,
                 actuation_range=self.actuation_range,
             )
-            self.current_angles[ch] = 90.0
+            self.current_angles[ch] = self.locked_servos.get(ch, 90.0)
 
     # --- Track Motors ---
 
@@ -181,6 +193,7 @@ class DriveAndArm:
         clamped = self._clamp_angle(channel, angle)
         self.servos[channel].angle = clamped
         self.current_angles[channel] = clamped
+        self.energized.add(channel)
         return clamped
 
     def move_servo_smooth(
@@ -191,6 +204,9 @@ class DriveAndArm:
         step_delay: Optional[float] = None,
     ) -> float:
         target = self._clamp_angle(channel, target_angle)
+        if channel not in self.energized:
+            return self.set_servo_immediate(channel, target)
+
         start = self.current_angles.get(channel, 90.0)
         step = max(1, self.step_deg if step_deg is None else step_deg)
         delay = self.step_delay if step_delay is None else step_delay
@@ -207,7 +223,29 @@ class DriveAndArm:
             self.servos[channel].angle = pos
             self.current_angles[channel] = pos
             time.sleep(delay)
+        self.energized.add(channel)
         return target
+
+    def ensure_locked_servos(self) -> None:
+        """Hold any fixed-angle joints (e.g. ch 2 wrist @ 120 deg) at their locked angle."""
+        for ch, angle in sorted(self.locked_servos.items()):
+            if ch in self.servos:
+                if ch not in self.energized or abs(self.current_angles[ch] - angle) > 0.5:
+                    self.move_servo_smooth(ch, angle)
+
+    def open_claw(self) -> None:
+        self.move_servo_smooth(self.claw_channel, self.claw_open_angle)
+
+    def close_claw(self) -> None:
+        self.move_servo_smooth(self.claw_channel, self.claw_closed_angle)
+
+    def init_arm_patrol(self, open_claw: bool = True) -> None:
+        """Safe startup sequence: lock wrist (ch 2), optionally open claw (ch 3), then enter patrol."""
+        self.ensure_locked_servos()
+        if open_claw:
+            self.open_claw()
+            time.sleep(0.15)
+        self.move_named_pose("patrol", sequential=True)
 
     def move_pose(
         self,
@@ -215,24 +253,52 @@ class DriveAndArm:
         sequential: bool = True,
         order: Optional[List[int]] = None,
         step_delay: Optional[float] = None,
+        inter_servo_delay: float = 0.15,
     ) -> None:
-        """Move servos to a pose dict. Sequential=True prevents simultaneous 5V current spikes."""
+        """Move servos to a pose dict in strict order. Only moves channels present in `pose`."""
         normalized = {int(k): float(v) for k, v in pose.items()}
         channels = order if order is not None else sorted(normalized.keys())
         if sequential:
             for ch in channels:
                 if ch in normalized and ch in self.servos:
                     self.move_servo_smooth(ch, normalized[ch], step_delay=step_delay)
+                    if inter_servo_delay > 0:
+                        time.sleep(inter_servo_delay)
         else:
             for ch in channels:
                 if ch in normalized and ch in self.servos:
                     self.set_servo_immediate(ch, normalized[ch])
 
-    def move_named_pose(self, pose_name: str, sequential: bool = True) -> None:
+    def move_named_pose(
+        self,
+        pose_name: str,
+        sequential: bool = True,
+        verbose: bool = False,
+    ) -> None:
+        """Execute a named pose honoring locked_servos, pre-open claw safety, and strict pose_orders."""
         poses = self.cfg["servos"]["poses"]
         if pose_name not in poses:
             raise KeyError(f"Unknown pose '{pose_name}'. Available: {list(poses.keys())}")
-        self.move_pose(poses[pose_name], sequential=sequential)
+
+        self.ensure_locked_servos()
+
+        if pose_name in self.open_claw_before_poses:
+            if (
+                self.claw_channel not in self.energized
+                or abs(self.current_angles[self.claw_channel] - self.claw_open_angle) > 1.0
+            ):
+                if verbose:
+                    print(f"  [safety] Opening claw ch{self.claw_channel} -> {self.claw_open_angle:.0f} deg before '{pose_name}'")
+                self.open_claw()
+                time.sleep(0.15)
+
+        pose = poses[pose_name]
+        order = self.pose_orders.get(pose_name)
+        if verbose:
+            seq_chs = order if order is not None else sorted(int(k) for k in pose.keys())
+            seq_str = " -> ".join(f"ch{c}:{pose[str(c)]}" for c in seq_chs if str(c) in pose)
+            print(f"  [{pose_name}] {seq_str}")
+        self.move_pose(pose, sequential=sequential, order=order)
 
     def relax_servos(self, channels: Optional[List[int]] = None) -> None:
         """Disable PWM signal on servos to cut holding current."""
@@ -240,6 +306,7 @@ class DriveAndArm:
         for ch in targets:
             if ch in self.servos:
                 self.servos[ch].angle = None
+                self.energized.discard(ch)
 
     def close(self) -> None:
         self.stop_motors()
