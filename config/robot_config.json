@@ -106,7 +106,8 @@
     "input_size": 320,
     "conf_threshold": 0.45,
     "iou_threshold": 0.45,
-    "grab_zone_y2_norm": 0.82,
+    "far_to_near_y2_norm": 0.76,
+    "grab_zone_y2_norm": 0.85,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
       46,
