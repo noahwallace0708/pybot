@@ -1,0 +1,26 @@
+FROM --platform=linux/amd64 python:3.11-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl ca-certificates libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install CPU-only PyTorch first to avoid downloading ~2.5 GB of unused NVIDIA CUDA wheels
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+      torch torchvision
+
+RUN pip install --no-cache-dir \
+      "ultralytics>=8.4.0" \
+      pyyaml \
+      "tensorflow-cpu>=2.16,<2.20" \
+      "onnx>=1.16" \
+      onnxslim \
+      onnxruntime \
+      "onnx2tf>=1.22" \
+      sng4onnx \
+      onnx_graphsurgeon \
+      ai-edge-litert \
+      tf_keras \
+      "protobuf<5" \
+      "numpy<2.0"
+
+WORKDIR /workspace
