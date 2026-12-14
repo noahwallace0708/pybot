@@ -1,0 +1,5 @@
+# Local M3 MacBook (Python 3.11) dependencies for auto-labeling & YOLOv8n MPS fine-tuning
+ultralytics>=8.3.0
+opencv-python>=4.9.0
+numpy<2.0
+pyyaml

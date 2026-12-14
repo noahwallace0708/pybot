@@ -109,31 +109,31 @@
     "grab_zone_y2_norm": 0.82,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
-      38,
-      55,
-      60
+      46,
+      30,
+      75
     ],
     "tape_hsv_upper": [
-      88,
-      255,
-      255
+      96,
+      175,
+      220
     ],
     "tape_roi_y_start_norm": 0.78,
     "tape_area_ratio_threshold": 0.04,
     "dropoff_red_hsv_lower1": [
       0,
-      110,
-      70
+      115,
+      80
     ],
     "dropoff_red_hsv_upper1": [
-      10,
+      12,
       255,
       255
     ],
     "dropoff_red_hsv_lower2": [
-      170,
-      110,
-      70
+      168,
+      135,
+      95
     ],
     "dropoff_red_hsv_upper2": [
       180,
