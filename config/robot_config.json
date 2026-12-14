@@ -109,19 +109,39 @@
     "grab_zone_y2_norm": 0.82,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
-      95,
-      100,
-      70
+      38,
+      55,
+      60
     ],
     "tape_hsv_upper": [
-      130,
+      88,
       255,
       255
     ],
     "tape_roi_y_start_norm": 0.78,
     "tape_area_ratio_threshold": 0.04,
-    "dropoff_aruco_dict": "DICT_4X4_50",
-    "dropoff_aruco_id": 0,
-    "dropoff_marker_width_norm": 0.28
+    "dropoff_red_hsv_lower1": [
+      0,
+      110,
+      70
+    ],
+    "dropoff_red_hsv_upper1": [
+      10,
+      255,
+      255
+    ],
+    "dropoff_red_hsv_lower2": [
+      170,
+      110,
+      70
+    ],
+    "dropoff_red_hsv_upper2": [
+      180,
+      255,
+      255
+    ],
+    "dropoff_min_area_ratio": 0.015,
+    "dropoff_stop_area_ratio": 0.16,
+    "dropoff_ultrasonic_stop_cm": 14.0
   }
 }
