@@ -75,6 +75,7 @@ class GarbageCollectorFSM:
         self.drive_speed = float(mcfg.get("default_speed", 0.55))
         self.turn_speed = float(mcfg.get("turn_speed", 0.55))
         self.creep_speed = max(0.38, self.drive_speed * 0.78)
+        self.fine_speed = max(0.36, self.creep_speed * 0.85)
 
         self.head_patrol = float(scfg["poses"]["patrol"]["4"])
         self.head_grab = float(scfg["poses"]["grab"]["4"])
@@ -386,15 +387,15 @@ class GarbageCollectorFSM:
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
-        # 2. Closed-loop y1_norm band check + one calibrated final creep step into the jaws
+        # 2. Closed-loop y1_norm band check + one tiny final micro-creep into the jaws
         effective_tol = self.grab_y1_tol if self.near_reversals < 3 else (self.grab_y1_tol * 1.75)
         if abs(err_y1) <= effective_tol:
             print(
                 f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} (within +/-{effective_tol:.3f}) "
-                f"-> final creep {self.grab_extra_creep:.3f}s & GRASP!"
+                f"-> final micro-creep {self.grab_extra_creep:.3f}s & GRASP!"
             )
             if self.grab_extra_creep > 0:
-                self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.creep_speed)
+                self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.fine_speed)
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
@@ -406,17 +407,17 @@ class GarbageCollectorFSM:
             self.near_reversals += 1
         self.near_last_dir = move_dir
 
-        # Smaller pulse when very close to target band to avoid overshooting
+        # Smaller pulse & softer speed when very close to target band to avoid overshooting
         if abs(err_y1) > 0.14:
-            step_dur = 0.095
+            step_dur, step_spd = 0.090, self.creep_speed
         elif abs(err_y1) > 0.07:
-            step_dur = 0.070
+            step_dur, step_spd = 0.065, self.creep_speed
         else:
-            step_dur = 0.055
+            step_dur, step_spd = 0.045, self.fine_speed
 
         direction_lbl = "FORWARD" if move_dir > 0 else "BACKWARD (overshot)"
         print(f"  [APPROACH_NEAR] Closed-loop nudge {direction_lbl} {step_dur:.3f}s (reversals={self.near_reversals})")
-        self._pulse_drive(forward=(move_dir > 0), duration=step_dur, speed=self.creep_speed)
+        self._pulse_drive(forward=(move_dir > 0), duration=step_dur, speed=step_spd)
 
     def _step_grasp(self) -> None:
         assert self.drv is not None
