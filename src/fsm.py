@@ -83,6 +83,7 @@ class GarbageCollectorFSM:
         self.far_to_near_y2 = float(vcfg.get("far_to_near_y2_norm", 0.76))
         self.grab_y1_target = float(vcfg.get("grab_y1_target_norm", 0.68))
         self.grab_y1_tol = float(vcfg.get("grab_y1_tolerance", 0.04))
+        self.grab_extra_creep = float(vcfg.get("grab_extra_creep_sec", 0.065))
         self.dropoff_stop_area = float(vcfg.get("dropoff_stop_area_ratio", 0.28))
         self.dropoff_ultra_cm = float(vcfg.get("dropoff_ultrasonic_stop_cm", 4.5))
         self.dropoff_final_nudge = float(vcfg.get("dropoff_final_nudge_sec", 0.0))
@@ -385,10 +386,15 @@ class GarbageCollectorFSM:
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
-        # 2. Closed-loop y1_norm band check (ZERO blind nudge!)
+        # 2. Closed-loop y1_norm band check + one calibrated final creep step into the jaws
         effective_tol = self.grab_y1_tol if self.near_reversals < 3 else (self.grab_y1_tol * 1.75)
         if abs(err_y1) <= effective_tol:
-            print(f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} (within +/-{effective_tol:.3f}) -> HALT & GRASP!")
+            print(
+                f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} (within +/-{effective_tol:.3f}) "
+                f"-> final creep {self.grab_extra_creep:.3f}s & GRASP!"
+            )
+            if self.grab_extra_creep > 0:
+                self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.creep_speed)
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
