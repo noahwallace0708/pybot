@@ -291,31 +291,37 @@ class GarbageCollectorFSM:
 
         self.confirm_frames = 0
 
-        # Boundary guard: if right on the green tape, back up & turn inward
+        # Full 360-deg step-and-pause scan in place (18 steps x 0.32s ~= 360 deg).
+        # Spinning in place cannot cross the green tape, so we do NOT let tape/ultra
+        # interrupt mid-sweep — we only check boundaries when repositioning forward.
+        if self.scan_steps < 18:
+            self.scan_steps += 1
+            self._pulse_turn(turn_right=True, duration=0.32)
+            return
+
+        # Full 360 scan came up empty -> reposition cleanly inside the arena on a new heading
         if tape.detected:
             turn_right = tape.cx_norm < 0.5  # Tape on left -> turn right away from it
-            print(f"  [SEARCH] Green tape border (ratio={tape.area_ratio:.2f}, cx={tape.cx_norm:.2f}) -> backing up & turning")
+            print(f"  [SEARCH] 360 scan clear, green tape ahead (ratio={tape.area_ratio:.2f}, cx={tape.cx_norm:.2f}) -> backing up & turning inward")
             self._pulse_drive(forward=False, duration=0.45)
-            self._pulse_turn(turn_right=turn_right, duration=0.75)
-            self.scan_steps = 0
-            return
-
-        # Obstacle safety (don't drive into the cardboard drop-off box during search)
-        if ultra_cm is not None and ultra_cm < 18.0:
-            print(f"  [SEARCH] Obstacle ahead ({ultra_cm:.1f} cm) -> turning")
+            self._pulse_turn(turn_right=turn_right, duration=0.85)
+        elif ultra_cm is not None and ultra_cm < 22.0:
+            print(f"  [SEARCH] 360 scan clear, obstacle ahead ({ultra_cm:.1f} cm) -> backing up & turning")
             self._pulse_drive(forward=False, duration=0.35)
-            self._pulse_turn(turn_right=True, duration=0.65)
-            self.scan_steps = 0
-            return
-
-        # Step-and-pause 360 scan first (12 steps); if arena looks empty from here, roam forward a bit
-        if self.scan_steps < 12:
-            self.scan_steps += 1
-            self._pulse_turn(turn_right=True, duration=0.28)
+            self._pulse_turn(turn_right=True, duration=0.85)
         else:
-            print("  [SEARCH] Full scan clear -> roaming forward")
-            self._pulse_drive(forward=True, duration=0.55)
-            self.scan_steps = 0
+            print("  [SEARCH] Full 360 scan clear -> turning to new heading & repositioning forward")
+            self._pulse_turn(turn_right=True, duration=0.60)
+            # Re-check boundary on the new heading before driving forward
+            check_bgr = self.cam.read_bgr()
+            check_tape = detect_green_tape_boundary(check_bgr, self.cfg)
+            check_ultra = self._read_ultra_cm()
+            if check_tape.detected or (check_ultra is not None and check_ultra < 20.0):
+                print("  [SEARCH] New heading blocked by tape/obstacle -> turning further inward")
+                self._pulse_turn(turn_right=(check_tape.cx_norm < 0.5 if check_tape.detected else True), duration=0.75)
+            else:
+                self._pulse_drive(forward=True, duration=0.50)
+        self.scan_steps = 0
 
     def _step_approach_far(self, bgr, tape: TapeStatus, ultra_cm: Optional[float]) -> None:
         dets = self.detector.detect(bgr)
@@ -580,7 +586,8 @@ class GarbageCollectorFSM:
         time.sleep(0.25)
 
         self.collected_count += 1
-        print(f"  [RELEASE] Item #{self.collected_count} deposited! Backing out & turning into arena...")
+        print(f"  [RELEASE] Item #{self.collected_count} deposited! Backing out & turning ~180 deg back into arena...")
         self._pulse_drive(forward=False, duration=0.65)
-        self._pulse_turn(turn_right=True, duration=0.95)
+        self._pulse_turn(turn_right=True, duration=0.85)
+        self._pulse_turn(turn_right=True, duration=0.85)
         self._enter_search()
