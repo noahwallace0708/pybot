@@ -97,6 +97,8 @@ class GarbageCollectorFSM:
         self.scan_steps = 0
         self.near_reversals = 0
         self.near_last_dir: Optional[int] = None
+        self.near_last_y1: Optional[float] = None
+        self.near_last_err_x: float = 0.0
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
         self.bat_read_errors = 0
@@ -339,6 +341,8 @@ class GarbageCollectorFSM:
             self.lost_frames = 0
             self.near_reversals = 0
             self.near_last_dir = None
+            self.near_last_y1 = None
+            self.near_last_err_x = 0.0
             self.state = State.APPROACH_NEAR
             print("[FSM] -> APPROACH_NEAR")
             return
@@ -372,6 +376,22 @@ class GarbageCollectorFSM:
 
         if not samples:
             self.lost_frames += 1
+            # If the ball was already centered and near the bottom edge when it vanished,
+            # it rolled into the close blind spot right in front of the jaws — commit to GRASP!
+            if (
+                self.lost_frames >= 2
+                and self.near_last_y1 is not None
+                and self.near_last_y1 >= 0.76
+                and abs(self.near_last_err_x) <= 0.12
+            ):
+                print(
+                    f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1:.3f}, "
+                    f"err_x={self.near_last_err_x:+.3f}) -> COMMITTING TO GRASP!"
+                )
+                self._stop()
+                self.state = State.GRASP
+                print("[FSM] -> GRASP")
+                return
             if self.lost_frames >= 5:
                 print("  [APPROACH_NEAR] Lost close target -> tilting up & back to SEARCH")
                 self._enter_search()
@@ -384,6 +404,8 @@ class GarbageCollectorFSM:
         self.locked_pos = (med_cx, med_y2)
 
         err_x = med_cx - 0.5
+        self.near_last_y1 = med_y1
+        self.near_last_err_x = err_x
         err_y1 = med_y1 - self.grab_y1_target  # negative = too far, positive = overshot (too close)
         print(
             f"  [APPROACH_NEAR] cx={med_cx:.3f} (err_x={err_x:+.3f}) "
