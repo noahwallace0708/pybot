@@ -100,6 +100,11 @@ class GarbageCollectorFSM:
         self.near_last_y1: Optional[float] = None
         self.near_last_y2: Optional[float] = None
         self.near_last_err_x: float = 0.0
+        self.grab_retries = 0
+        self.max_grab_retries = int(vcfg.get("max_grab_retries", 2))
+        self.verify_backup_sec = float(vcfg.get("post_grab_backup_sec", 0.28))
+        self.verify_y2_min = float(vcfg.get("post_grab_verify_y2_min", 0.70))
+        self.verify_max_err_x = float(vcfg.get("post_grab_verify_max_err_x", 0.22))
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
         self.bat_read_errors = 0
@@ -215,6 +220,7 @@ class GarbageCollectorFSM:
         self.lost_frames = 0
         self.confirm_frames = 0
         self.scan_steps = 0
+        self.grab_retries = 0
         print(f"\n[FSM] -> SEARCH (collected={self.collected_count})")
 
     def run(self) -> None:
@@ -456,6 +462,30 @@ class GarbageCollectorFSM:
         print(f"  [APPROACH_NEAR] Closed-loop nudge {direction_lbl} {step_dur:.3f}s (reversals={self.near_reversals})")
         self._pulse_drive(forward=(move_dir > 0), duration=step_dur, speed=step_spd)
 
+    def _check_dropped_ball_ahead(self) -> Optional[Detection]:
+        """Back up gently after lifting and check if a missed/dropped ball is right in front of the tracks.
+
+        Only matches very close, centered balls (y2 >= verify_y2_min, |err_x| <= verify_max_err_x)
+        across at least 2 of 3 frames so distant balls across the arena are ignored.
+        """
+        if self.verify_backup_sec > 0:
+            self._pulse_drive(forward=False, duration=self.verify_backup_sec, speed=self.fine_speed)
+
+        hits: list[Detection] = []
+        for _ in range(3):
+            bgr = self.cam.read_bgr()
+            dets = self.detector.detect(bgr)
+            close_centered = [
+                d for d in dets
+                if d.y2_norm >= self.verify_y2_min and abs(d.cx_norm - 0.5) <= self.verify_max_err_x
+            ]
+            if close_centered:
+                hits.append(max(close_centered, key=lambda d: d.y2_norm))
+
+        if len(hits) >= 2:
+            return max(hits, key=lambda d: d.y2_norm)
+        return None
+
     def _step_grasp(self) -> None:
         assert self.drv is not None
         self._stop()
@@ -467,6 +497,34 @@ class GarbageCollectorFSM:
         self.drv.move_named_pose("patrol", sequential=True, verbose=True, step_delay=0.045, ease=True)
         time.sleep(0.25)
 
+        # Post-grab verification: gently back up and check if the ball is still on the floor right ahead
+        dropped = self._check_dropped_ball_ahead()
+        if dropped is not None:
+            self.grab_retries += 1
+            if self.grab_retries <= self.max_grab_retries:
+                print(
+                    f"  [GRASP] Missed/dropped ball detected right ahead "
+                    f"(cx={dropped.cx_norm:.2f}, y2={dropped.y2_norm:.2f}) -> "
+                    f"re-opening claw & RETRYING ({self.grab_retries}/{self.max_grab_retries})!"
+                )
+                self.drv.open_claw()
+                self.locked_pos = (dropped.cx_norm, dropped.y2_norm)
+                self.lost_frames = 0
+                self.state = State.APPROACH_FAR
+                print("[FSM] -> APPROACH_FAR (grab retry)")
+                return
+            print(
+                f"  [GRASP] Ball still on floor after {self.max_grab_retries} retries -> "
+                f"opening claw & moving on to SEARCH"
+            )
+            self.drv.open_claw()
+            self._pulse_drive(forward=False, duration=0.35)
+            self._pulse_turn(turn_right=True, duration=0.75)
+            self._enter_search()
+            return
+
+        print("  [GRASP] Post-grab check clear -> ball secured!")
+        self.grab_retries = 0
         self.lost_frames = 0
         self.state = State.RETURN_TO_BASE
         print("[FSM] -> RETURN_TO_BASE (homing on RED drop-off backplate)")
