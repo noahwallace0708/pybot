@@ -10,6 +10,7 @@ Uses:
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import time
 from pathlib import Path
@@ -204,6 +205,7 @@ class DriveAndArm:
         target_angle: float,
         step_deg: Optional[int] = None,
         step_delay: Optional[float] = None,
+        ease: bool = False,
     ) -> float:
         target = self._clamp_angle(channel, target_angle)
         if channel not in self.energized:
@@ -226,14 +228,22 @@ class DriveAndArm:
             return self.set_servo_immediate(channel, target)
 
         direction = 1.0 if target > start else -1.0
+        total_steps = max(1, math.ceil(abs(target - start) / step))
         pos = start
+        idx = 0
         while (direction > 0 and pos < target) or (direction < 0 and pos > target):
             pos += direction * step
             if (direction > 0 and pos > target) or (direction < 0 and pos < target):
                 pos = target
             self.servos[channel].angle = pos
             self.current_angles[channel] = pos
-            time.sleep(delay)
+            if ease:
+                t = (idx + 0.5) / total_steps
+                speed_factor = 0.35 + 0.65 * math.sin(math.pi * t)
+                time.sleep(delay / speed_factor)
+            else:
+                time.sleep(delay)
+            idx += 1
         self.energized.add(channel)
         return target
 
@@ -265,6 +275,7 @@ class DriveAndArm:
         order: Optional[List[int]] = None,
         step_delay: Optional[float] = None,
         inter_servo_delay: float = 0.15,
+        ease: bool = False,
     ) -> None:
         """Move servos to a pose dict in strict order. Only moves channels present in `pose`."""
         normalized = {int(k): float(v) for k, v in pose.items()}
@@ -272,7 +283,7 @@ class DriveAndArm:
         if sequential:
             for ch in channels:
                 if ch in normalized and ch in self.servos:
-                    self.move_servo_smooth(ch, normalized[ch], step_delay=step_delay)
+                    self.move_servo_smooth(ch, normalized[ch], step_delay=step_delay, ease=ease)
                     if inter_servo_delay > 0:
                         time.sleep(inter_servo_delay)
         else:
@@ -285,6 +296,8 @@ class DriveAndArm:
         pose_name: str,
         sequential: bool = True,
         verbose: bool = False,
+        step_delay: Optional[float] = None,
+        ease: bool = False,
     ) -> None:
         """Execute a named pose honoring locked_servos, pre-open claw safety, and strict pose_orders."""
         poses = self.cfg["servos"]["poses"]
@@ -309,7 +322,7 @@ class DriveAndArm:
             seq_chs = order if order is not None else sorted(int(k) for k in pose.keys())
             seq_str = " -> ".join(f"ch{c}:{pose[str(c)]}" for c in seq_chs if str(c) in pose)
             print(f"  [{pose_name}] {seq_str}")
-        self.move_pose(pose, sequential=sequential, order=order)
+        self.move_pose(pose, sequential=sequential, order=order, step_delay=step_delay, ease=ease)
 
     def relax_servos(self, channels: Optional[List[int]] = None, keep_known: bool = False) -> None:
         """Disable PWM signal on servos to cut holding current.

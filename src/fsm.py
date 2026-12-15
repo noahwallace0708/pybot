@@ -436,8 +436,8 @@ class GarbageCollectorFSM:
         self.drv.move_named_pose("grab", sequential=True, verbose=True)
         time.sleep(0.30)
 
-        print("  [GRASP] Lifting to patrol/carry pose (0 -> 4 -> 1; claw stays CLOSED)...")
-        self.drv.move_named_pose("patrol", sequential=True, verbose=True)
+        print("  [GRASP] Lifting gently to patrol/carry pose (0 -> 4 -> 1 eased; claw stays CLOSED)...")
+        self.drv.move_named_pose("patrol", sequential=True, verbose=True, step_delay=0.045, ease=True)
         time.sleep(0.25)
 
         self.lost_frames = 0
