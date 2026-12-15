@@ -101,12 +101,63 @@ class GarbageCollectorFSM:
         self.last_voltage: Optional[float] = None
         self.bat_read_errors = 0
         self.tick_count = 0
+        self._cur_left = 0.0
+        self._cur_right = 0.0
 
     # --- Safe actuation helpers (respect --dry-run) ---
 
     def _stop(self) -> None:
+        self._cur_left = 0.0
+        self._cur_right = 0.0
         if not self.dry_run and self.drv is not None:
             self.drv.stop_motors()
+
+    def _ramp_tracks(self, target_l: float, target_r: float, ramp_sec: float = 0.10, steps: int = 5) -> None:
+        """Smoothly ramp left/right track throttles to avoid abrupt start/stop jerks while carrying."""
+        if self.dry_run or self.drv is None:
+            self._cur_left, self._cur_right = target_l, target_r
+            return
+        steps = max(1, steps)
+        start_l, start_r = self._cur_left, self._cur_right
+        dt = ramp_sec / steps
+        for i in range(1, steps + 1):
+            frac = i / steps
+            l_val = start_l + (target_l - start_l) * frac
+            r_val = start_r + (target_r - start_r) * frac
+            self.drv.set_tracks(l_val, r_val)
+            if dt > 0:
+                time.sleep(dt)
+        self._cur_left, self._cur_right = target_l, target_r
+
+    def _smooth_stop(self, ramp_sec: float = 0.10) -> None:
+        """Ramp down to a gentle halt instead of slamming SLOW_DECAY brakes."""
+        if self._cur_left != 0.0 or self._cur_right != 0.0:
+            self._ramp_tracks(0.0, 0.0, ramp_sec=ramp_sec, steps=5)
+        self._stop()
+
+    def _pulse_turn_smooth(self, turn_right: bool, duration: float, speed: Optional[float] = None) -> None:
+        """Ramped-throttle turn pulse for carrying a ball without whipping the arm."""
+        if self.dry_run or self.drv is None:
+            time.sleep(0.05)
+            return
+        spd = self.creep_speed if speed is None else speed
+        tgt_l, tgt_r = (spd, -spd) if turn_right else (-spd, spd)
+        self._ramp_tracks(tgt_l, tgt_r, ramp_sec=0.08, steps=4)
+        time.sleep(duration)
+        self._smooth_stop(ramp_sec=0.08)
+        time.sleep(0.14)
+
+    def _pulse_drive_smooth(self, forward: bool, duration: float, speed: Optional[float] = None) -> None:
+        """Ramped-throttle forward/backward pulse for gentle carrying."""
+        if self.dry_run or self.drv is None:
+            time.sleep(0.05)
+            return
+        spd = self.creep_speed if speed is None else speed
+        tgt = spd if forward else -spd
+        self._ramp_tracks(tgt, tgt, ramp_sec=0.08, steps=4)
+        time.sleep(duration)
+        self._smooth_stop(ramp_sec=0.08)
+        time.sleep(0.12)
 
     def _pulse_drive(self, forward: bool, duration: float, speed: Optional[float] = None) -> None:
         if self.dry_run or self.drv is None:
@@ -225,6 +276,7 @@ class GarbageCollectorFSM:
         while True:
             self.tick_count += 1
             if not self._check_battery_ok():
+                self._smooth_stop()
                 break
             if self.max_items > 0 and self.collected_count >= self.max_items:
                 print(f"[FSM] Reached target count ({self.collected_count}/{self.max_items}). Mission complete!")
@@ -449,36 +501,48 @@ class GarbageCollectorFSM:
         self._maybe_save_debug(bgr, [], None, tape, red, ultra_cm)
 
         if red is None:
-            print("  [RETURN] Scanning for RED drop-off backplate...")
-            self._pulse_turn(turn_right=True, duration=0.30)
+            self._smooth_stop(ramp_sec=0.08)
+            print("  [RETURN] Scanning smoothly for RED drop-off backplate...")
+            self._pulse_turn_smooth(turn_right=True, duration=0.24, speed=self.creep_speed)
             return
 
         err_x = red.cx_norm - 0.5
         u_str = f"{ultra_cm:.1f}cm" if ultra_cm is not None else "n/a"
-        print(f"  [RETURN] RED cx={red.cx_norm:.2f} (err={err_x:+.2f}) area={red.area_ratio:.2f} ultra={u_str}")
+        if self.tick_count % 3 == 0 or red.area_ratio >= 0.18:
+            print(f"  [RETURN] RED cx={red.cx_norm:.2f} (err={err_x:+.2f}) area={red.area_ratio:.2f} ultra={u_str}")
 
-        # 1. Center on the red backplate first
-        if abs(err_x) > 0.10:
-            dur = min(0.26, max(0.10, abs(err_x) * 0.50))
-            self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
-            return
-
-        # 2. Dual stop check: ultrasonic distance OR red backplate fill ratio
+        # 1. Dual stop check: ultrasonic distance OR red backplate fill ratio
         ultra_reached = (ultra_cm is not None) and (ultra_cm <= self.dropoff_ultra_cm)
         visual_reached = red.area_ratio >= self.dropoff_stop_area
         if ultra_reached or visual_reached:
+            self._smooth_stop(ramp_sec=0.10)
             reason = f"ultra={u_str}" if ultra_reached else f"red_area={red.area_ratio:.2f}"
-            print(f"  [RETURN] Reached drop-off box ({reason}) -> final nudge {self.dropoff_final_nudge:.2f}s & RELEASE!")
+            print(f"  [RETURN] Reached drop-off box ({reason}) -> gentle nudge {self.dropoff_final_nudge:.2f}s & RELEASE!")
             if self.dropoff_final_nudge > 0:
-                self._pulse_drive(forward=True, duration=self.dropoff_final_nudge, speed=self.creep_speed)
+                self._pulse_drive_smooth(forward=True, duration=self.dropoff_final_nudge, speed=self.fine_speed)
             self._stop()
             self.state = State.RELEASE
             print("[FSM] -> RELEASE")
             return
 
-        # 3. Drive straight toward the red box (ignoring the green line directly in front of the box!)
-        step_dur = 0.35 if red.area_ratio < 0.08 else 0.18
-        self._pulse_drive(forward=True, duration=step_dur, speed=self.creep_speed)
+        # 2. If far off-center, smoothly turn in place first before cruising forward
+        close_zone = (red.area_ratio >= 0.18) or (ultra_cm is not None and ultra_cm <= 18.0)
+        turn_thresh = 0.12 if close_zone else 0.22
+        if abs(err_x) > turn_thresh:
+            self._smooth_stop(ramp_sec=0.08)
+            dur = min(0.20, max(0.08, abs(err_x) * 0.45))
+            self._pulse_turn_smooth(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
+            return
+
+        # 3. Continuous smooth proportional steering toward the red box (no stop-and-go jerks!)
+        base = self.fine_speed if close_zone else self.creep_speed
+        steer = err_x * 0.55
+        left_spd = max(0.25, min(0.55, base + steer))
+        right_spd = max(0.25, min(0.55, base - steer))
+        if self._cur_left == 0.0 and self._cur_right == 0.0:
+            self._ramp_tracks(left_spd, right_spd, ramp_sec=0.12, steps=5)
+        else:
+            self._ramp_tracks(left_spd, right_spd, ramp_sec=0.03, steps=2)
 
     def _step_release(self) -> None:
         assert self.drv is not None
