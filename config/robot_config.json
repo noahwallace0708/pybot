@@ -59,7 +59,7 @@
       "2": 120
     },
     "claw_channel": 3,
-    "claw_open_angle": 90,
+    "claw_open_angle": 75,
     "claw_closed_angle": 115,
     "open_claw_before_poses": [
       "grab"
@@ -97,7 +97,7 @@
       "readydrop": {
         "1": 120,
         "0": 70,
-        "3": 90
+        "3": 75
       }
     }
   },
