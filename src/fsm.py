@@ -366,11 +366,13 @@ class GarbageCollectorFSM:
         samples = []
         last_dets = []
         last_tgt = None
+        track_pos = self.locked_pos
         for f in frames:
             dets = self.detector.detect(f)
-            tgt = select_closest_trash(dets, self.locked_pos)
+            tgt = select_closest_trash(dets, track_pos, closer_override_delta=0.30)
             if tgt is not None:
                 samples.append(tgt)
+                track_pos = (tgt.cx_norm, tgt.y2_norm)
                 last_dets = dets
                 last_tgt = tgt
 

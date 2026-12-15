@@ -100,12 +100,13 @@ def detect_red_dropoff(bgr: np.ndarray, cfg: dict) -> Optional[RedBox]:
 def select_closest_trash(
     detections: List[Detection],
     locked_pos: Optional[Tuple[float, float]] = None,
-    closer_override_delta: float = 0.08,
+    closer_override_delta: float = 0.20,
+    max_lock_dist_sq: float = 0.28,
 ) -> Optional[Detection]:
-    """Pick the closest trash object (largest y2_norm) with target-lock hysteresis.
+    """Pick the closest trash object (largest y2_norm) with strong target-lock hysteresis.
 
-    Prevents the robot from rolling over a closer piece of trash while chasing a farther one,
-    while avoiding left-right flip-flopping between two equidistant targets.
+    Prevents the robot from rolling over a much closer piece of trash while chasing a farther one,
+    while staying firmly locked onto the current target across turns and bbox jitter.
     """
     if not detections:
         return None
@@ -123,13 +124,13 @@ def select_closest_trash(
         key=lambda d: ((d.cx_norm - prev_cx) ** 2 + (d.y2_norm - prev_y2) ** 2),
     )
 
-    # Override lock immediately if another object is clearly closer in the robot's path
+    # Only override lock if another object is dramatically closer in the robot's path
     if closest is not nearest and (closest.y2_norm - nearest.y2_norm) > closer_override_delta:
         return closest
 
-    # Only keep lock if nearest candidate is reasonably close in frame to prior position
+    # Keep lock across turn pulses (radius ~0.53 of frame width)
     dist_sq = (nearest.cx_norm - prev_cx) ** 2 + (nearest.y2_norm - prev_y2) ** 2
-    if dist_sq <= 0.12:
+    if dist_sq <= max_lock_dist_sq:
         return nearest
     return closest
 
