@@ -385,7 +385,7 @@ class GarbageCollectorFSM:
             if (
                 self.lost_frames >= 2
                 and self.near_last_y1 is not None
-                and self.near_last_y1 >= 0.80
+                and self.near_last_y1 >= 0.62
                 and abs(self.near_last_err_x) <= 0.14
             ):
                 print(
