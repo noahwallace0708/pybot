@@ -102,9 +102,9 @@ class GarbageCollectorFSM:
         self.near_last_err_x: float = 0.0
         self.grab_retries = 0
         self.max_grab_retries = int(vcfg.get("max_grab_retries", 2))
-        self.verify_backup_sec = float(vcfg.get("post_grab_backup_sec", 0.28))
-        self.verify_y2_min = float(vcfg.get("post_grab_verify_y2_min", 0.70))
-        self.verify_max_err_x = float(vcfg.get("post_grab_verify_max_err_x", 0.22))
+        self.verify_backup_sec = float(vcfg.get("post_grab_backup_sec", 0.42))
+        self.verify_y2_min = float(vcfg.get("post_grab_verify_y2_min", 0.65))
+        self.verify_max_err_x = float(vcfg.get("post_grab_verify_max_err_x", 0.30))
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
         self.bat_read_errors = 0
@@ -508,6 +508,9 @@ class GarbageCollectorFSM:
                     f"re-opening claw & RETRYING ({self.grab_retries}/{self.max_grab_retries})!"
                 )
                 self.drv.open_claw()
+                # Give extra runway to re-center cleanly if the ball is still very close
+                if dropped.y2_norm >= 0.78:
+                    self._pulse_drive(forward=False, duration=0.25, speed=self.creep_speed)
                 self.locked_pos = (dropped.cx_norm, dropped.y2_norm)
                 self.lost_frames = 0
                 self.state = State.APPROACH_FAR
