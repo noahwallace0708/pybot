@@ -98,6 +98,7 @@ class GarbageCollectorFSM:
         self.near_reversals = 0
         self.near_last_dir: Optional[int] = None
         self.near_last_y1: Optional[float] = None
+        self.near_last_y2: Optional[float] = None
         self.near_last_err_x: float = 0.0
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
@@ -342,6 +343,7 @@ class GarbageCollectorFSM:
             self.near_reversals = 0
             self.near_last_dir = None
             self.near_last_y1 = None
+            self.near_last_y2 = None
             self.near_last_err_x = 0.0
             self.state = State.APPROACH_NEAR
             print("[FSM] -> APPROACH_NEAR")
@@ -376,18 +378,19 @@ class GarbageCollectorFSM:
 
         if not samples:
             self.lost_frames += 1
-            # If the ball was already centered and near the bottom edge when it vanished,
-            # it rolled into the close blind spot right in front of the jaws — commit to GRASP!
-            if (
-                self.lost_frames >= 2
-                and self.near_last_y1 is not None
-                and self.near_last_y1 >= 0.76
-                and abs(self.near_last_err_x) <= 0.12
-            ):
+            # If the ball was already close in APPROACH_NEAR when it vanished,
+            # it rolled into the bottom blind spot right in front of the jaws — commit to GRASP!
+            was_close = (
+                (self.near_last_y1 is not None and self.near_last_y1 >= 0.65)
+                or (self.near_last_y2 is not None and self.near_last_y2 >= 0.90)
+            )
+            if self.lost_frames >= 2 and was_close and abs(self.near_last_err_x) <= 0.18:
                 print(
-                    f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1:.3f}, "
-                    f"err_x={self.near_last_err_x:+.3f}) -> COMMITTING TO GRASP!"
+                    f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1}, "
+                    f"y2={self.near_last_y2}, err_x={self.near_last_err_x:+.3f}) -> COMMITTING TO GRASP!"
                 )
+                if self.grab_extra_creep > 0 and (self.near_last_y1 is None or self.near_last_y1 < 0.84):
+                    self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.fine_speed)
                 self._stop()
                 self.state = State.GRASP
                 print("[FSM] -> GRASP")
@@ -405,29 +408,32 @@ class GarbageCollectorFSM:
 
         err_x = med_cx - 0.5
         self.near_last_y1 = med_y1
+        self.near_last_y2 = med_y2
         self.near_last_err_x = err_x
-        err_y1 = med_y1 - self.grab_y1_target  # negative = too far, positive = overshot (too close)
+        err_y1 = med_y1 - self.grab_y1_target  # negative = too far, positive = past target
         print(
             f"  [APPROACH_NEAR] cx={med_cx:.3f} (err_x={err_x:+.3f}) "
             f"y1={med_y1:.3f} (tgt={self.grab_y1_target:.3f} +/-{self.grab_y1_tol:.3f}, err_y1={err_y1:+.3f}) "
             f"y2={med_y2:.2f}"
         )
 
-        # 1. Center horizontally first
-        if abs(err_x) > 0.055:
+        # 1. Center horizontally first (slightly wider deadzone once right in front of jaws)
+        x_tol = 0.075 if med_y1 >= (self.grab_y1_target - self.grab_y1_tol) else 0.055
+        if abs(err_x) > x_tol:
             dur = min(0.16, max(0.06, abs(err_x) * 0.34))
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
-        # 2. Closed-loop y1_norm band check + one tiny final micro-creep into the jaws
+        # 2. Commit to GRASP once at or past the target band (never back off once close!)
         effective_tol = self.grab_y1_tol if self.near_reversals < 3 else (self.grab_y1_tol * 1.75)
-        if abs(err_y1) <= effective_tol:
-            print(
-                f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} (within +/-{effective_tol:.3f}) "
-                f"-> final micro-creep {self.grab_extra_creep:.3f}s & GRASP!"
-            )
-            if self.grab_extra_creep > 0:
+        if med_y1 >= (self.grab_y1_target - effective_tol):
+            if med_y1 <= (self.grab_y1_target + effective_tol) and self.grab_extra_creep > 0:
+                print(
+                    f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} -> final micro-creep {self.grab_extra_creep:.3f}s & GRASP!"
+                )
                 self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.fine_speed)
+            else:
+                print(f"  [APPROACH_NEAR] Already inside grab zone (y1={med_y1:.3f}) -> immediate GRASP!")
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
