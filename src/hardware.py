@@ -130,6 +130,7 @@ class DriveAndArm:
         self.servos: Dict[int, servo.Servo] = {}
         self.current_angles: Dict[int, float] = {}
         self.energized: set[int] = set()
+        self.known_positions: set[int] = set()
         self.locked_servos: Dict[int, float] = {
             int(k): float(v) for k, v in scfg.get("locked_servos", {}).items()
         }
@@ -194,6 +195,7 @@ class DriveAndArm:
         self.servos[channel].angle = clamped
         self.current_angles[channel] = clamped
         self.energized.add(channel)
+        self.known_positions.add(channel)
         return clamped
 
     def move_servo_smooth(
@@ -205,7 +207,16 @@ class DriveAndArm:
     ) -> float:
         target = self._clamp_angle(channel, target_angle)
         if channel not in self.energized:
-            return self.set_servo_immediate(channel, target)
+            if channel not in self.known_positions:
+                # Cold start (physical angle unknown): energize directly and wait so
+                # slew/inrush finishes before another servo is energized.
+                res = self.set_servo_immediate(channel, target)
+                time.sleep(0.45)
+                return res
+            # Previously positioned and relaxed (e.g., claw power-save): re-energize
+            # at last known angle first, then ramp smoothly to target without snapping.
+            self.set_servo_immediate(channel, self.current_angles[channel])
+            time.sleep(0.05)
 
         start = self.current_angles.get(channel, 90.0)
         step = max(1, self.step_deg if step_deg is None else step_deg)
@@ -300,18 +311,29 @@ class DriveAndArm:
             print(f"  [{pose_name}] {seq_str}")
         self.move_pose(pose, sequential=sequential, order=order)
 
-    def relax_servos(self, channels: Optional[List[int]] = None) -> None:
-        """Disable PWM signal on servos to cut holding current."""
+    def relax_servos(self, channels: Optional[List[int]] = None, keep_known: bool = False) -> None:
+        """Disable PWM signal on servos to cut holding current.
+
+        Pass keep_known=True when temporarily relaxing a servo mid-mission (e.g., empty claw
+        during SEARCH) so the next move_servo_smooth() re-energizes at its last angle and
+        ramps smoothly instead of snapping.
+        """
         targets = list(self.servos.keys()) if channels is None else channels
         for ch in targets:
             if ch in self.servos:
                 self.servos[ch].angle = None
                 self.energized.discard(ch)
+                if not keep_known:
+                    self.known_positions.discard(ch)
 
     def close(self) -> None:
-        self.stop_motors()
-        self.relax_servos()
-        self.pca.deinit()
+        try:
+            self.stop_motors()
+        finally:
+            try:
+                self.relax_servos()
+            finally:
+                self.pca.deinit()
 
 
 class LineTracker:

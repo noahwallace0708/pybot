@@ -94,14 +94,13 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nInterrupted by user — halting safely.")
     finally:
-        if cam is not None:
-            cam.close()
-        if drv is not None:
-            drv.close()
-        if ultra is not None:
-            ultra.close()
-        if bat is not None:
-            bat.close()
+        # Stop motors and relax servos first so a camera/sensor error cannot leave actuators live
+        for name, obj in (("drive/arm", drv), ("camera", cam), ("ultrasonic", ultra), ("battery", bat)):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception as e:
+                    print(f"[WARN] Error closing {name}: {e}")
         print("Shutdown complete (motors stopped, servos relaxed).")
 
 

@@ -99,6 +99,7 @@ class GarbageCollectorFSM:
         self.near_last_dir: Optional[int] = None
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
+        self.bat_read_errors = 0
         self.tick_count = 0
 
     # --- Safe actuation helpers (respect --dry-run) ---
@@ -155,7 +156,16 @@ class GarbageCollectorFSM:
         if now - self.last_bat_check < 5.0:
             return True
         self.last_bat_check = now
-        v = self.bat.read_voltage(samples=5)
+        try:
+            v = self.bat.read_voltage(samples=5)
+        except Exception as e:
+            self.bat_read_errors += 1
+            print(f"[WARN] Battery I2C read failed ({self.bat_read_errors}/3): {e}")
+            if self.bat_read_errors >= 3:
+                print("[SAFETY] Battery monitor failed 3 consecutive times — HALTING!")
+                return False
+            return True
+        self.bat_read_errors = 0
         self.last_voltage = v
         if self.bat.is_critical(v):
             print(f"[SAFETY] CRITICAL BATTERY {v:.2f} V (< {self.bat.cutoff_voltage:.2f} V) — HALTING!")
