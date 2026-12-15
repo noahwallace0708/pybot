@@ -82,6 +82,7 @@ def main() -> None:
             drv.move_servo_smooth(4, head_grab)
             time.sleep(0.4)
 
+            y1_vals = []
             y2_vals = []
             cx_vals = []
             for i in range(8):
@@ -89,24 +90,27 @@ def main() -> None:
                 dets = detector.detect(bgr)
                 tgt = select_closest_trash(dets)
                 if tgt is not None:
+                    y1_vals.append(tgt.y1_norm)
                     y2_vals.append(tgt.y2_norm)
                     cx_vals.append(tgt.cx_norm)
-                    print(f"  [{i + 1}/8] detected: cx={tgt.cx_norm:.3f}  y2={tgt.y2_norm:.3f}  conf={tgt.conf:.2f}")
+                    print(
+                        f"  [{i + 1}/8] detected: cx={tgt.cx_norm:.3f}  "
+                        f"y1={tgt.y1_norm:.3f}  y2={tgt.y2_norm:.3f}  conf={tgt.conf:.2f}"
+                    )
                 else:
                     print(f"  [{i + 1}/8] no detection")
                 time.sleep(0.15)
 
-            if y2_vals:
-                med_y2 = statistics.median(y2_vals)
-                med_cx = statistics.median(cx_vals)
-                # Stop slightly early (~0.025 margin) so momentum doesn't bump the ball
-                calibrated_y2 = round(max(0.55, med_y2 - 0.025), 3)
-                print(f"\nMeasured Grab Zone: median y2={med_y2:.3f}, median cx={med_cx:.3f}")
-                print(f"Recommended grab_zone_y2_norm = {calibrated_y2:.3f}")
-                if input("Save grab_zone_y2_norm to config/robot_config.json? (Enter=yes, n=no): ").strip().lower() != "n":
-                    cfg["vision"]["grab_zone_y2_norm"] = calibrated_y2
+            if y1_vals:
+                med_y1 = round(statistics.median(y1_vals), 3)
+                med_y2 = round(statistics.median(y2_vals), 3)
+                med_cx = round(statistics.median(cx_vals), 3)
+                print(f"\nMeasured Grab Zone (at exact open-claw spot): median y1={med_y1:.3f}, y2={med_y2:.3f}, cx={med_cx:.3f}")
+                print(f"Recommended grab_y1_target_norm = {med_y1:.3f} (closed-loop +/-{cfg['vision'].get('grab_y1_tolerance', 0.04):.3f}, ZERO blind nudge)")
+                if input("Save grab_y1_target_norm to config/robot_config.json? (Enter=yes, n=no): ").strip().lower() != "n":
+                    cfg["vision"]["grab_y1_target_norm"] = med_y1
                     save_config(cfg)
-                    print("Saved grab_zone_y2_norm!")
+                    print("Saved grab_y1_target_norm!")
             else:
                 print("WARNING: Coral did not see the ball at Grab POV (check if it's below the bottom edge of frame!).")
 

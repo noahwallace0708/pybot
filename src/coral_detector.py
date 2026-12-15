@@ -28,6 +28,7 @@ class Detection:
     x2: int
     y2: int
     cx_norm: float   # Horizontal center in [0, 1] relative to original frame width
+    y1_norm: float   # Top edge in [0, 1] relative to original frame height (stays unsaturated close up!)
     y2_norm: float   # Bottom edge in [0, 1] relative to original frame height (ground-distance proxy)
     conf: float
     class_id: int
@@ -160,8 +161,9 @@ class CoralYoloDetector:
         for idx in np.array(indices).flatten():
             x1, y1, x2, y2, conf, cid = mapped[idx]
             cx_norm = ((x1 + x2) / 2.0) / orig_w
+            y1_norm = y1 / orig_h
             y2_norm = y2 / orig_h
-            results.append(Detection(x1, y1, x2, y2, cx_norm, y2_norm, conf, cid))
+            results.append(Detection(x1, y1, x2, y2, cx_norm, y1_norm, y2_norm, conf, cid))
 
         results.sort(key=lambda d: d.conf, reverse=True)
         return results

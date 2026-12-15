@@ -150,11 +150,14 @@ def annotate_debug_frame(
     h, w = vis.shape[:2]
     vcfg = cfg["vision"]
 
-    # Draw tape ROI line and Grab Zone line
+    # Draw tape ROI line and Grab Zone y1 target band
     y_tape = int(round(h * float(vcfg.get("tape_roi_y_start_norm", 0.78))))
-    y_grab = int(round(h * float(vcfg.get("grab_zone_y2_norm", 0.85))))
+    y_grab_t = float(vcfg.get("grab_y1_target_norm", 0.68))
+    y_grab_tol = float(vcfg.get("grab_y1_tolerance", 0.04))
     cv2.line(vis, (0, y_tape), (w, y_tape), (0, 220, 0), 1)
-    cv2.line(vis, (0, y_grab), (w, y_grab), (0, 255, 255), 1)
+    cv2.line(vis, (0, int(round(h * (y_grab_t - y_grab_tol)))), (w, int(round(h * (y_grab_t - y_grab_tol)))), (0, 200, 255), 1)
+    cv2.line(vis, (0, int(round(h * y_grab_t))), (w, int(round(h * y_grab_t))), (0, 255, 255), 2)
+    cv2.line(vis, (0, int(round(h * (y_grab_t + y_grab_tol)))), (w, int(round(h * (y_grab_t + y_grab_tol)))), (0, 200, 255), 1)
 
     # Center deadzone guides
     dz = int(round(w * float(vcfg.get("center_deadzone_norm", 0.08))))
@@ -168,10 +171,10 @@ def annotate_debug_frame(
         cv2.rectangle(vis, (d.x1, d.y1), (d.x2, d.y2), color, thick)
         cv2.putText(
             vis,
-            f"{d.conf:.2f} y2={d.y2_norm:.2f}",
+            f"{d.conf:.2f} y1={d.y1_norm:.2f} y2={d.y2_norm:.2f}",
             (d.x1, max(18, d.y1 - 4)),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.45,
+            0.42,
             color,
             1,
             cv2.LINE_AA,

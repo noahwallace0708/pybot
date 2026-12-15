@@ -107,9 +107,8 @@
     "conf_threshold": 0.45,
     "iou_threshold": 0.45,
     "far_to_near_y2_norm": 0.76,
-    "grab_zone_y2_norm": 0.92,
-    "grab_final_nudge_min_sec": 0.13,
-    "grab_final_nudge_max_sec": 0.20,
+    "grab_y1_target_norm": 0.68,
+    "grab_y1_tolerance": 0.04,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
       46,

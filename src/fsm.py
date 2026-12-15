@@ -14,6 +14,7 @@ States:
 from __future__ import annotations
 
 import enum
+import statistics
 import time
 from datetime import datetime
 from pathlib import Path
@@ -80,9 +81,8 @@ class GarbageCollectorFSM:
 
         self.center_deadzone = float(vcfg.get("center_deadzone_norm", 0.08))
         self.far_to_near_y2 = float(vcfg.get("far_to_near_y2_norm", 0.76))
-        self.grab_zone_y2 = float(vcfg.get("grab_zone_y2_norm", 0.92))
-        self.grab_nudge_min = float(vcfg.get("grab_final_nudge_min_sec", 0.09))
-        self.grab_nudge_max = float(vcfg.get("grab_final_nudge_max_sec", 0.16))
+        self.grab_y1_target = float(vcfg.get("grab_y1_target_norm", 0.68))
+        self.grab_y1_tol = float(vcfg.get("grab_y1_tolerance", 0.04))
         self.dropoff_stop_area = float(vcfg.get("dropoff_stop_area_ratio", 0.28))
         self.dropoff_ultra_cm = float(vcfg.get("dropoff_ultrasonic_stop_cm", 4.5))
         self.dropoff_final_nudge = float(vcfg.get("dropoff_final_nudge_sec", 0.0))
@@ -93,6 +93,8 @@ class GarbageCollectorFSM:
         self.lost_frames = 0
         self.confirm_frames = 0
         self.scan_steps = 0
+        self.near_reversals = 0
+        self.near_last_dir: Optional[int] = None
         self.last_bat_check = 0.0
         self.last_voltage: Optional[float] = None
         self.tick_count = 0
@@ -226,7 +228,7 @@ class GarbageCollectorFSM:
                 tgt = select_closest_trash(dets, self.locked_pos)
                 red = detect_red_dropoff(bgr, self.cfg)
                 self._maybe_save_debug(bgr, dets, tgt, tape, red, ultra_cm, force=(self.tick_count % 3 == 0))
-                t_info = f"cx={tgt.cx_norm:.2f} y2={tgt.y2_norm:.2f} conf={tgt.conf:.2f}" if tgt else "none"
+                t_info = f"cx={tgt.cx_norm:.2f} y1={tgt.y1_norm:.2f} y2={tgt.y2_norm:.2f} conf={tgt.conf:.2f}" if tgt else "none"
                 r_info = f"cx={red.cx_norm:.2f} area={red.area_ratio:.2f}" if red else "none"
                 u_info = f"{ultra_cm:.1f}cm" if ultra_cm is not None else "n/a"
                 print(
@@ -323,6 +325,8 @@ class GarbageCollectorFSM:
             self._set_head(self.head_grab)
             self.locked_pos = None
             self.lost_frames = 0
+            self.near_reversals = 0
+            self.near_last_dir = None
             self.state = State.APPROACH_NEAR
             print("[FSM] -> APPROACH_NEAR")
             return
@@ -339,11 +343,22 @@ class GarbageCollectorFSM:
         self._pulse_drive(forward=True, duration=step_dur, speed=self.creep_speed)
 
     def _step_approach_near(self, bgr, tape: TapeStatus, ultra_cm: Optional[float]) -> None:
-        dets = self.detector.detect(bgr)
-        tgt = select_closest_trash(dets, self.locked_pos)
-        self._maybe_save_debug(bgr, dets, tgt, tape, None, ultra_cm, force=True)
+        # 3-frame median while stationary eliminates single-frame YOLO bbox jitter
+        frames = [bgr, self.cam.read_bgr(), self.cam.read_bgr()]
+        samples = []
+        last_dets = []
+        last_tgt = None
+        for f in frames:
+            dets = self.detector.detect(f)
+            tgt = select_closest_trash(dets, self.locked_pos)
+            if tgt is not None:
+                samples.append(tgt)
+                last_dets = dets
+                last_tgt = tgt
 
-        if tgt is None:
+        self._maybe_save_debug(frames[-1], last_dets, last_tgt, tape, None, ultra_cm, force=True)
+
+        if not samples:
             self.lost_frames += 1
             if self.lost_frames >= 5:
                 print("  [APPROACH_NEAR] Lost close target -> tilting up & back to SEARCH")
@@ -351,29 +366,51 @@ class GarbageCollectorFSM:
             return
 
         self.lost_frames = 0
-        self.locked_pos = (tgt.cx_norm, tgt.y2_norm)
-        err_x = tgt.cx_norm - 0.5
-        print(f"  [APPROACH_NEAR] cx={tgt.cx_norm:.2f} (err={err_x:+.2f}) y2={tgt.y2_norm:.2f} / grab={self.grab_zone_y2:.2f}")
+        med_cx = float(statistics.median(s.cx_norm for s in samples))
+        med_y1 = float(statistics.median(s.y1_norm for s in samples))
+        med_y2 = float(statistics.median(s.y2_norm for s in samples))
+        self.locked_pos = (med_cx, med_y2)
 
-        # Tight centering before grabbing
+        err_x = med_cx - 0.5
+        err_y1 = med_y1 - self.grab_y1_target  # negative = too far, positive = overshot (too close)
+        print(
+            f"  [APPROACH_NEAR] cx={med_cx:.3f} (err_x={err_x:+.3f}) "
+            f"y1={med_y1:.3f} (tgt={self.grab_y1_target:.3f} +/-{self.grab_y1_tol:.3f}, err_y1={err_y1:+.3f}) "
+            f"y2={med_y2:.2f}"
+        )
+
+        # 1. Center horizontally first
         if abs(err_x) > 0.055:
-            dur = min(0.18, max(0.07, abs(err_x) * 0.36))
+            dur = min(0.16, max(0.06, abs(err_x) * 0.34))
             self._pulse_turn(turn_right=(err_x > 0), duration=dur, speed=self.creep_speed)
             return
 
-        if tgt.y2_norm >= self.grab_zone_y2:
-            span = max(0.01, 1.0 - self.grab_zone_y2)
-            frac = max(0.0, min(1.0, (1.0 - tgt.y2_norm) / span))
-            nudge = self.grab_nudge_min + frac * (self.grab_nudge_max - self.grab_nudge_min)
-            print(f"  [APPROACH_NEAR] IN GRAB ZONE (y2={tgt.y2_norm:.2f}) -> proportional nudge {nudge:.3f}s & GRASP!")
-            if nudge > 0:
-                self._pulse_drive(forward=True, duration=nudge, speed=self.creep_speed)
+        # 2. Closed-loop y1_norm band check (ZERO blind nudge!)
+        effective_tol = self.grab_y1_tol if self.near_reversals < 3 else (self.grab_y1_tol * 1.75)
+        if abs(err_y1) <= effective_tol:
+            print(f"  [APPROACH_NEAR] LOCKED ON y1={med_y1:.3f} (within +/-{effective_tol:.3f}) -> HALT & GRASP!")
             self._stop()
             self.state = State.GRASP
             print("[FSM] -> GRASP")
             return
 
-        self._pulse_drive(forward=True, duration=0.09, speed=self.creep_speed)
+        # 3. Closed-loop forward OR backward micro-correction
+        move_dir = 1 if err_y1 < 0 else -1  # +1 = creep forward, -1 = back up slightly
+        if self.near_last_dir is not None and move_dir != self.near_last_dir:
+            self.near_reversals += 1
+        self.near_last_dir = move_dir
+
+        # Smaller pulse when very close to target band to avoid overshooting
+        if abs(err_y1) > 0.14:
+            step_dur = 0.095
+        elif abs(err_y1) > 0.07:
+            step_dur = 0.070
+        else:
+            step_dur = 0.055
+
+        direction_lbl = "FORWARD" if move_dir > 0 else "BACKWARD (overshot)"
+        print(f"  [APPROACH_NEAR] Closed-loop nudge {direction_lbl} {step_dur:.3f}s (reversals={self.near_reversals})")
+        self._pulse_drive(forward=(move_dir > 0), duration=step_dur, speed=self.creep_speed)
 
     def _step_grasp(self) -> None:
         assert self.drv is not None
