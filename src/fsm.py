@@ -424,10 +424,15 @@ class GarbageCollectorFSM:
         self._stop()
         print("  [GRASP] Executing calibrated grab sequence (4 -> 1 -> 0 -> 3 close)...")
         self.drv.move_named_pose("grab", sequential=True, verbose=True)
-        time.sleep(0.30)
+        time.sleep(0.25)
 
-        print("  [GRASP] Lifting to patrol/carry pose (0 -> 4 -> 1; claw stays CLOSED)...")
-        self.drv.move_named_pose("patrol", sequential=True, verbose=True)
+        # Ease claw back 2 deg after firm pinch to cut continuous stall current & prevent brownout/cutout
+        hold_angle = max(self.drv.claw_open_angle + 5.0, self.drv.claw_closed_angle - 2.0)
+        self.drv.move_servo_smooth(self.drv.claw_channel, hold_angle)
+        time.sleep(0.15)
+
+        print("  [GRASP] Lifting slowly to patrol/carry pose (0 -> 4 -> 1 @ crawl speed; claw stays CLOSED)...")
+        self.drv.move_named_pose("patrol", sequential=True, verbose=True, step_delay=0.060)
         time.sleep(0.25)
 
         self.lost_frames = 0
