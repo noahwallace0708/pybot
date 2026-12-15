@@ -274,7 +274,6 @@ class DriveAndArm:
         pose_name: str,
         sequential: bool = True,
         verbose: bool = False,
-        step_delay: Optional[float] = None,
     ) -> None:
         """Execute a named pose honoring locked_servos, pre-open claw safety, and strict pose_orders."""
         poses = self.cfg["servos"]["poses"]
@@ -299,7 +298,7 @@ class DriveAndArm:
             seq_chs = order if order is not None else sorted(int(k) for k in pose.keys())
             seq_str = " -> ".join(f"ch{c}:{pose[str(c)]}" for c in seq_chs if str(c) in pose)
             print(f"  [{pose_name}] {seq_str}")
-        self.move_pose(pose, sequential=sequential, order=order, step_delay=step_delay)
+        self.move_pose(pose, sequential=sequential, order=order)
 
     def relax_servos(self, channels: Optional[List[int]] = None) -> None:
         """Disable PWM signal on servos to cut holding current."""
