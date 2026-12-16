@@ -100,6 +100,7 @@ class GarbageCollectorFSM:
         self.near_last_y1: Optional[float] = None
         self.near_last_y2: Optional[float] = None
         self.near_last_err_x: float = 0.0
+        self.near_recovery_backed_up = False
         self.grab_retries = 0
         self.max_grab_retries = int(vcfg.get("max_grab_retries", 2))
         self.verify_backup_sec = float(vcfg.get("post_grab_backup_sec", 0.42))
@@ -357,6 +358,7 @@ class GarbageCollectorFSM:
             self.near_last_y1 = None
             self.near_last_y2 = None
             self.near_last_err_x = 0.0
+            self.near_recovery_backed_up = False
             self.state = State.APPROACH_NEAR
             print("[FSM] -> APPROACH_NEAR")
             return
@@ -392,17 +394,15 @@ class GarbageCollectorFSM:
 
         if not samples:
             self.lost_frames += 1
-            # If the ball was already centered and near the bottom edge when it vanished,
-            # it rolled into the close blind spot right in front of the jaws — commit to GRASP!
-            if (
-                self.lost_frames >= 2
-                and self.near_last_y1 is not None
-                and self.near_last_y1 >= 0.62
-                and abs(self.near_last_err_x) <= 0.14
-            ):
+            # Commit to grasp if lost in bottom blind spot
+            was_close = (
+                (self.near_last_y1 is not None and self.near_last_y1 >= 0.50)
+                or (self.near_last_y2 is not None and self.near_last_y2 >= 0.90)
+            )
+            if self.lost_frames >= 2 and was_close and abs(self.near_last_err_x) <= 0.22:
                 print(
-                    f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1:.3f}, "
-                    f"err_x={self.near_last_err_x:+.3f}) -> extra creep {self.grab_extra_creep:.3f}s & COMMITTING TO GRASP!"
+                    f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1}, "
+                    f"y2={self.near_last_y2}, err_x={self.near_last_err_x:+.3f}) -> extra creep {self.grab_extra_creep:.3f}s & COMMITTING TO GRASP!"
                 )
                 if self.grab_extra_creep > 0:
                     self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.fine_speed)
@@ -410,12 +410,19 @@ class GarbageCollectorFSM:
                 self.state = State.GRASP
                 print("[FSM] -> GRASP")
                 return
+            # If lost right after tilting down, back up once keeping head down to pull ball back into view
+            if self.lost_frames == 2 and not self.near_recovery_backed_up:
+                self.near_recovery_backed_up = True
+                print("  [APPROACH_NEAR] Target missing -> backing up 0.22s to re-acquire (keeping head down)")
+                self._pulse_drive(forward=False, duration=0.22, speed=self.fine_speed)
+                return
             if self.lost_frames >= 5:
                 print("  [APPROACH_NEAR] Lost close target -> tilting up & back to SEARCH")
                 self._enter_search()
             return
 
         self.lost_frames = 0
+        self.near_recovery_backed_up = False
         med_cx = float(statistics.median(s.cx_norm for s in samples))
         med_y1 = float(statistics.median(s.y1_norm for s in samples))
         med_y2 = float(statistics.median(s.y2_norm for s in samples))
