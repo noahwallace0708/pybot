@@ -120,9 +120,9 @@
     "conf_threshold": 0.45,
     "iou_threshold": 0.45,
     "far_to_near_y2_norm": 0.76,
-    "grab_y1_target_norm": 0.68,
+    "grab_y1_target_norm": 0.72,
     "grab_y1_tolerance": 0.035,
-    "grab_extra_creep_sec": 0.0,
+    "grab_extra_creep_sec": 0.08,
     "center_deadzone_norm": 0.08,
     "tape_hsv_lower": [
       46,
