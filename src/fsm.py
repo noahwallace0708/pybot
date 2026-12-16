@@ -402,8 +402,10 @@ class GarbageCollectorFSM:
             ):
                 print(
                     f"  [APPROACH_NEAR] Target entered bottom blind spot (last y1={self.near_last_y1:.3f}, "
-                    f"err_x={self.near_last_err_x:+.3f}) -> COMMITTING TO GRASP!"
+                    f"err_x={self.near_last_err_x:+.3f}) -> extra creep {self.grab_extra_creep:.3f}s & COMMITTING TO GRASP!"
                 )
+                if self.grab_extra_creep > 0:
+                    self._pulse_drive(forward=True, duration=self.grab_extra_creep, speed=self.fine_speed)
                 self._stop()
                 self.state = State.GRASP
                 print("[FSM] -> GRASP")
